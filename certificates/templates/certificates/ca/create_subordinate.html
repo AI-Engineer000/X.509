@@ -1,0 +1,32 @@
+{% extends "certificates/base.html" %}
+
+{% block title %}Create Subordinate CA | X.509 PKI Platform{% endblock %}
+
+{% block content %}
+<section class="card" style="max-width:720px">
+    <div class="card-head">
+        <h2>Create a Subordinate Certificate Authority</h2>
+    </div>
+    <p class="muted">
+        A new RSA 2048-bit key pair and CSR will be generated. The encrypted private key
+        is stored in protected server-side storage and is never displayed or downloaded.
+        The certificate has a maximum path length of zero.
+    </p>
+    <form method="post">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+        <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<p class="field-help">{{ field.help_text }}</p>{% endif %}
+            {% for error in field.errors %}<p class="field-help" style="color:#be123c">{{ error }}</p>{% endfor %}
+        </div>
+        {% endfor %}
+        <div class="toolbar" style="justify-content:flex-start">
+            <button type="submit" class="button button-primary">Create Subordinate CA</button>
+            <a class="button" href="{% url 'ca-management' %}">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

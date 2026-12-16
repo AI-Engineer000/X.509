@@ -1,0 +1,145 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}X.509 PKI Platform{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'certificates/css/dashboard.css' %}">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <header class="site-header">
+        <div class="brand-row">
+            <a class="brand" href="{% if request.user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}">
+                <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 2 4 5v6c0 5.2 3.4 9.3 8 11 4.6-1.7 8-5.8 8-11V5l-8-3Zm0 3.1 5 1.9v4c0 3.7-2.1 6.7-5 8.2-2.9-1.5-5-4.5-5-8.2V7l5-1.9Zm-1 8.2-2-2-1.4 1.4L11 16l5.5-5.5-1.4-1.4-4.1 4.2Z"/></svg></span>
+                <span><strong>X.509 PKI Platform</strong><small>Cryptographic Certificate Management Platform</small></span>
+            </a>
+            <div class="header-tools">
+                <span class="pill {% if active_authorities %}pill-success{% else %}pill-warning{% endif %}">
+                    Root CA: {% if active_authorities %}ACTIVE{% else %}NOT CONFIGURED{% endif %}
+                    {% if authority_name %}({{ authority_name }}){% endif %}
+                </span>
+                {% if user_role == "ADMIN" or user_role == "EVALUATOR" %}
+                <a class="icon-button" href="{% url 'audit-logs' %}" aria-label="View audit and notifications"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-5-2-2v-4a5 5 0 0 0-4-4.9V5a1 1 0 0 0-2 0v1.1A5 5 0 0 0 7 11v4l-2 2v1h14v-1Z"/></svg></a>
+                {% endif %}
+                <span class="user-badge"><strong>{{ display_user }}</strong><small>{{ display_role }}</small></span>
+                {% if request.user.is_authenticated %}
+                <form method="post" action="{% url 'logout' %}">
+                    {% csrf_token %}
+                    <button class="button" type="submit">Logout</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        <nav class="main-nav" aria-label="Main navigation">
+            <ul class="main-nav-list">
+                {% if not request.user.is_authenticated %}
+                <li><a href="{% url 'login' %}">Login</a></li>
+                <li><a href="{% url 'register' %}">Register</a></li>
+                {% elif user_role == "ADMIN" or user_role == "APPLICANT" or user_role == "EVALUATOR" %}
+                <li><a class="{% if active_page == 'dashboard' %}selected{% endif %}" href="{% url 'dashboard' %}"{% if active_page == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a></li>
+                {% if user_role == "ADMIN" or user_role == "EVALUATOR" %}
+                <li class="nav-group{% if active_page == 'ca-management' %} current{% endif %}">
+                    <a class="{% if active_page == 'ca-management' %}selected{% endif %}" href="{% url 'ca-management' %}"{% if active_page == 'ca-management' %} aria-current="page"{% endif %}>CA Management</a>
+                    <button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="nav-ca-management" aria-label="Show CA Management links"></button>
+                    <ul class="dropdown-menu" id="nav-ca-management" hidden>
+                        <li><a href="{% url 'ca-management' %}">CA Details</a></li>
+                        <li><a href="{% url 'ca-management' %}#pem">PEM / CRT View</a></li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if user_role == "ADMIN" or user_role == "APPLICANT" %}
+                <li class="nav-group{% if active_page == 'request-issuance' %} current{% endif %}">
+                    <a class="{% if active_page == 'request-issuance' %}selected{% endif %}" href="{% url 'request-issuance' %}"{% if active_page == 'request-issuance' %} aria-current="page"{% endif %}>Certificate Requests &amp; Issuance</a>
+                    <button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="nav-requests" aria-label="Show certificate request links"></button>
+                    <ul class="dropdown-menu" id="nav-requests" hidden>
+                        <li><a href="{% url 'request-issuance' %}#submit-csr">Submit CSR</a></li>
+                        {% if user_role == "ADMIN" %}
+                        <li><a href="{% url 'request-issuance' %}#pending-approvals">Pending Requests</a></li>
+                        {% endif %}
+                        <li><a href="{% url 'request-issuance' %}#issued-certificates">Issued Certificates</a></li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if user_role == "ADMIN" or user_role == "APPLICANT" or user_role == "EVALUATOR" %}
+                <li class="nav-group{% if active_page == 'verification' %} current{% endif %}">
+                    <a class="{% if active_page == 'verification' %}selected{% endif %}" href="{% url 'verification' %}"{% if active_page == 'verification' %} aria-current="page"{% endif %}>Verification</a>
+                    <button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="nav-verification" aria-label="Show verification links"></button>
+                    <ul class="dropdown-menu" id="nav-verification" hidden>
+                        <li><a href="{% url 'verification' %}#verify-certificate">Certificate Verification <span class="availability-note">Service unavailable</span></a></li>
+                        <li><span class="dropdown-unavailable">Signature Verification <span class="availability-note">Not available</span></span></li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if user_role == "ADMIN" %}
+                <li class="nav-group{% if active_page == 'revocation-crl' %} current{% endif %}">
+                    <a class="{% if active_page == 'revocation-crl' %}selected{% endif %}" href="{% url 'revocation-crl' %}"{% if active_page == 'revocation-crl' %} aria-current="page"{% endif %}>Revocation &amp; CRL</a>
+                    <button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="nav-revocation" aria-label="Show revocation and CRL links"></button>
+                    <ul class="dropdown-menu" id="nav-revocation" hidden>
+                        <li><a href="{% url 'revocation-crl' %}#revoke-certificate">Revoke Certificate <span class="availability-note">Unavailable</span></a></li>
+                        <li><a href="{% url 'revocation-crl' %}#crl-publisher">CRL Status</a></li>
+                        <li><span class="dropdown-unavailable">Download CRL <span class="availability-note">Not available</span></span></li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if user_role == "ADMIN" or user_role == "APPLICANT" %}
+                <li class="nav-group{% if active_page == 'lifecycle' %} current{% endif %}">
+                    <a class="{% if active_page == 'lifecycle' %}selected{% endif %}" href="{% url 'lifecycle' %}"{% if active_page == 'lifecycle' %} aria-current="page"{% endif %}>Lifecycle</a>
+                    <button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="nav-lifecycle-audit" aria-label="Show lifecycle and audit links"></button>
+                    <ul class="dropdown-menu" id="nav-lifecycle-audit" hidden>
+                        <li><a href="{% url 'lifecycle' %}">Certificate Lifecycle</a></li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if user_role == "ADMIN" or user_role == "EVALUATOR" %}
+                <li class="nav-group{% if active_page == 'audit-logs' %} current{% endif %}">
+                    <a class="{% if active_page == 'audit-logs' %}selected{% endif %}" href="{% url 'audit-logs' %}"{% if active_page == 'audit-logs' %} aria-current="page"{% endif %}>Audit Logs</a>
+                    <button class="nav-dropdown-toggle" type="button" aria-expanded="false" aria-controls="nav-audit" aria-label="Show audit links"></button>
+                    <ul class="dropdown-menu" id="nav-audit" hidden>
+                        <li><a href="{% url 'audit-logs' %}">Audit Logs</a></li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if user_role == "ADMIN" %}
+                <li><a class="{% if active_page == 'security-assessment' %}selected{% endif %}" href="{% url 'security-assessment' %}"{% if active_page == 'security-assessment' %} aria-current="page"{% endif %}>Security Assessment</a></li>
+                {% endif %}
+                {% endif %}
+            </ul>
+        </nav>
+    </header>
+
+    <main class="page">
+        <div class="page-heading">
+            <div>
+                <div class="breadcrumb"><a href="{% if request.user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}">Home</a><span>/</span>{{ page_title|default:"Dashboard" }}</div>
+                <h1>{{ page_title|default:"Dashboard" }}</h1>
+            </div>
+            <div class="toolbar">
+                {% for action in page_actions %}
+                    {% if action.disabled %}<span class="button button-disabled" aria-disabled="true">{{ action.label }}</span>
+                    {% else %}<a class="button {% if action.primary %}button-primary{% endif %}" href="{{ action.href }}">{{ action.label }}</a>{% endif %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="security-banner" role="note">
+            <span class="security-mark" aria-hidden="true">✓</span>
+            <div><strong>Security status</strong><p>Private keys are never displayed or downloadable from this interface. Configure a protected server-side key path and secret before enabling signing operations.</p></div>
+        </div>
+
+        {% if messages %}
+            {% for message in messages %}<div class="notice notice-{{ message.tags }}">{{ message }}</div>{% endfor %}
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <span>X.509 PKI Platform · v1.0</span>
+        <span>Django · Cryptography</span>
+        <span>Controlled demonstration PKI — not for production trust</span>
+    </footer>
+<script src="{% static 'certificates/js/navigation.js' %}" defer></script>
+</body>
+</html>

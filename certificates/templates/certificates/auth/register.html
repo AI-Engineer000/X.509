@@ -1,0 +1,22 @@
+{% extends "certificates/base.html" %}
+
+{% block content %}
+<section class="card" style="max-width:450px;margin:50px auto">
+    <h2>Create Account</h2>
+
+    <form method="POST">
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit" class="button button-primary">
+            Register
+        </button>
+    </form>
+
+    <p>
+        Already registered?
+        <a href="{% url 'login' %}">Login</a>
+    </p>
+</section>
+{% endblock %}

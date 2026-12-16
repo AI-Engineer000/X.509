@@ -1,0 +1,95 @@
+{% extends "certificates/base.html" %}
+
+{% block title %}{{ page_title }} | X.509 PKI Platform{% endblock %}
+
+{% block content %}
+<section class="card" id="run-assessment">
+    <div class="card-head">
+        <h2>Infrastructure Security Assessment</h2>
+        <span class="pill pill-info">Read-only · Repeatable</span>
+    </div>
+    <p class="muted">
+        Assessments inspect registered CA certificates and hierarchy, stored issued certificates, revocation state,
+        protected-key configuration, application roles and endpoint policies, and the audit integrity chain.
+        No keys or passwords are displayed. Findings do not modify or revoke certificates.
+    </p>
+    {% if assessment_error %}
+    <div class="notice" style="background:#ffe4e6;color:#be123c;">{{ assessment_error }}</div>
+    {% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <button class="button button-primary" type="submit">Run Security Assessment</button>
+    </form>
+</section>
+
+{% if assessment %}
+<section class="grid kpi-grid" aria-label="Findings by severity" style="margin-top:18px">
+    <article class="card"><p class="metric-label">Critical</p><h2 class="metric-value">{{ assessment.finding_counts.CRITICAL }}</h2></article>
+    <article class="card"><p class="metric-label">High</p><h2 class="metric-value">{{ assessment.finding_counts.HIGH }}</h2></article>
+    <article class="card"><p class="metric-label">Medium</p><h2 class="metric-value">{{ assessment.finding_counts.MEDIUM }}</h2></article>
+    <article class="card"><p class="metric-label">Low</p><h2 class="metric-value">{{ assessment.finding_counts.LOW }}</h2></article>
+    <article class="card"><p class="metric-label">Info</p><h2 class="metric-value">{{ assessment.finding_counts.INFO }}</h2></article>
+</section>
+
+<section class="card" style="margin-top:18px">
+    <div class="card-head">
+        <h2>Assessment Findings</h2>
+        <span class="pill pill-info">Run #{{ assessment.pk }} · {{ assessment.assessed_at|date:"d M Y, H:i:s" }}</span>
+    </div>
+    <p class="muted">
+        “Confirmed” means the rule observed its stated evidence. Configuration recommendations and unassessed platform
+        controls are labeled as recommendations; they are not reported as confirmed vulnerabilities.
+    </p>
+    {% for finding in assessment.findings %}
+    <article class="card" style="margin-bottom:14px">
+        <div class="card-head">
+            <h3>{{ finding.title }}</h3>
+            <span class="pill {% if finding.severity == 'CRITICAL' %}pill-danger{% elif finding.severity == 'HIGH' %}pill-danger{% elif finding.severity == 'MEDIUM' %}pill-warning{% elif finding.severity == 'LOW' %}pill-info{% else %}pill-success{% endif %}">
+                {{ finding.severity }}
+            </span>
+        </div>
+        <dl class="kv">
+            <dt>Rule</dt><dd>{{ finding.rule_id }}</dd>
+            <dt>Affected item</dt><dd>{{ finding.target_type }} · {{ finding.target_label }}</dd>
+            <dt>Evidence</dt><dd>{{ finding.evidence }}</dd>
+            <dt>Classification</dt><dd>{% if finding.confirmed %}Confirmed rule evidence{% else %}Configuration recommendation / informational{% endif %}</dd>
+            <dt>Recommended remediation</dt><dd>{{ finding.recommendation }}</dd>
+        </dl>
+    </article>
+    {% empty %}
+    <p class="empty">No assessment rules produced findings in this run.</p>
+    {% endfor %}
+</section>
+{% else %}
+<section class="card" style="margin-top:18px">
+    <p class="empty">No assessment has been run yet. Start an assessment to create the first saved report.</p>
+</section>
+{% endif %}
+
+<section class="card" style="margin-top:18px">
+    <div class="card-head"><h2>Assessment History</h2></div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Run</th><th>Time</th><th>Initiated By</th><th>Critical</th><th>High</th><th>Medium</th><th>Low</th><th>Info</th></tr>
+            </thead>
+            <tbody>
+                {% for run in assessment_history %}
+                <tr>
+                    <td>#{{ run.pk }}</td>
+                    <td>{{ run.assessed_at|date:"d M Y, H:i:s" }}</td>
+                    <td>{% if run.initiated_by %}{{ run.initiated_by.get_username }}{% else %}Deleted account{% endif %}</td>
+                    <td>{{ run.finding_counts.CRITICAL }}</td>
+                    <td>{{ run.finding_counts.HIGH }}</td>
+                    <td>{{ run.finding_counts.MEDIUM }}</td>
+                    <td>{{ run.finding_counts.LOW }}</td>
+                    <td>{{ run.finding_counts.INFO }}</td>
+                </tr>
+                {% empty %}
+                <tr><td class="empty" colspan="8">No assessment runs have been saved.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

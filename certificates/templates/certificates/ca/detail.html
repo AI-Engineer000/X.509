@@ -1,0 +1,63 @@
+{% extends "certificates/base.html" %}
+
+{% block title %}{{ page_title }} | X.509 PKI Platform{% endblock %}
+
+{% block content %}
+<section class="card">
+    <div class="card-head">
+        <h2>{{ authority.name }}</h2>
+        <span class="pill {% if authority.ca_type == 'ROOT' %}pill-info{% else %}pill-success{% endif %}">
+            {{ authority.get_ca_type_display }}
+        </span>
+        <span class="pill {% if status == 'Active' %}pill-success{% else %}pill-warning{% endif %}">
+            {{ status }}
+        </span>
+    </div>
+    {% if ca_error_message %}
+    <div class="notice">{{ ca_error_message }}</div>
+    {% endif %}
+    <dl class="kv">
+        <dt>Parent CA</dt>
+        <dd>{% if parent %}<a href="{% url 'ca-detail' parent.pk %}">{{ parent.name }}</a>{% else %}None (Root){% endif %}</dd>
+        <dt>Subject</dt>
+        <dd>{{ authority.subject|default:"Not recorded" }}</dd>
+        <dt>Issuer</dt>
+        <dd>{% if certificate %}{{ certificate.issuer.rfc4514_string }}{% else %}Unavailable{% endif %}</dd>
+        <dt>Serial Number</dt>
+        <dd>{{ authority.serial_number }}</dd>
+        <dt>Valid From</dt>
+        <dd>{{ authority.valid_from|date:"d M Y, H:i" }}</dd>
+        <dt>Valid Until</dt>
+        <dd>{{ authority.valid_until|date:"d M Y, H:i" }}</dd>
+        <dt>Public Key</dt>
+        <dd>{{ key_info|default:"Unavailable" }}</dd>
+        <dt>Signature Algorithm</dt>
+        <dd>{{ signature_algorithm|default:"Unavailable" }}</dd>
+        <dt>Private Key</dt>
+        <dd>Protected server-side; never displayed or downloadable.</dd>
+    </dl>
+</section>
+
+{% if certificate %}
+<section class="card" style="margin-top:18px">
+    <div class="card-head"><h2>Certificate Extensions</h2></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Extension</th><th>OID</th><th>Critical</th><th>Value</th></tr></thead>
+            <tbody>
+                {% for extension in extensions %}
+                <tr>
+                    <td>{{ extension.name }}</td>
+                    <td>{{ extension.oid }}</td>
+                    <td>{{ extension.critical|yesno:"Yes,No" }}</td>
+                    <td>{{ extension.value }}</td>
+                </tr>
+                {% empty %}
+                <tr><td class="empty" colspan="4">No certificate extensions are present.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}

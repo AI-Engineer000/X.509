@@ -1,0 +1,141 @@
+{% extends "certificates/base.html" %}
+
+{% block title %}Dashboard | X.509 PKI Platform{% endblock %}
+
+{% block content %}
+<section class="grid kpi-grid" aria-label="Certificate metrics">
+    <article class="card">
+        <p class="metric-label">{% if dashboard_role == "APPLICANT" %}My Certificates{% else %}Total Certificates{% endif %}</p>
+        <h2 class="metric-value">{{ total_certificates }}</h2>
+        <p class="metric-foot">{% if dashboard_role == "APPLICANT" %}Issued to you{% else %}Recorded in this platform{% endif %}</p>
+    </article>
+    <article class="card">
+        <p class="metric-label">Valid / Active</p>
+        <h2 class="metric-value">{{ valid_certificates }}</h2>
+        <p class="metric-foot"><span class="pill pill-success">{{ valid_percentage }}% of total</span></p>
+    </article>
+    <article class="card">
+        <p class="metric-label">Revoked</p>
+        <h2 class="metric-value">{{ revoked_certificates }}</h2>
+        <p class="metric-foot"><span class="pill pill-danger">Revoked status</span></p>
+    </article>
+    <article class="card">
+        <p class="metric-label">Expired</p>
+        <h2 class="metric-value">{{ expired_certificates }}</h2>
+        <p class="metric-foot">Status or validity date</p>
+    </article>
+    <article class="card">
+        <p class="metric-label">Expiring Soon</p>
+        <h2 class="metric-value">{{ expiring_soon }}</h2>
+        <p class="metric-foot">Within the next 30 days</p>
+    </article>
+</section>
+
+{% if dashboard_role == "APPLICANT" %}
+<section class="grid two-col">
+    <article class="card">
+        <div class="card-head"><h2>My Certificate Requests</h2></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Submitted</th><th>Subject</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for certificate_request in applicant_requests %}
+                    <tr>
+                        <td>{{ certificate_request.submitted_at|date:"d M Y, H:i" }}</td>
+                        <td>{{ certificate_request.subject|default:"—" }}</td>
+                        <td>{{ certificate_request.get_status_display }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td class="empty" colspan="3">You have no certificate requests.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+    <article class="card">
+        <div class="card-head"><h2>My Issued Certificates</h2></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Serial Number</th><th>Status</th><th>Expires</th></tr></thead>
+                <tbody>
+                    {% for certificate in applicant_certificates %}
+                    <tr>
+                        <td>{{ certificate.serial_number }}</td>
+                        <td>{{ certificate.get_status_display }}</td>
+                        <td>{{ certificate.expiry_date|date:"d M Y" }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td class="empty" colspan="3">You have no issued certificates.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+</section>
+{% else %}
+<section class="grid two-col">
+    <article class="card">
+        <div class="card-head"><h2>Certificate Authority Details</h2>
+            {% if authority %}<span class="pill pill-success">ACTIVE</span>{% else %}<span class="pill pill-warning">NOT CONFIGURED</span>{% endif %}
+        </div>
+        {% if authority %}
+            <dl class="kv">
+                <dt>Common Name</dt><dd>{{ authority.name }}</dd>
+                <dt>Subject</dt><dd>{{ authority.subject|default:"Not recorded" }}</dd>
+                <dt>Serial Number</dt><dd>{{ authority.serial_number }}</dd>
+                <dt>Validity</dt><dd>{{ authority.valid_from|date:"d M Y" }} – {{ authority.valid_until|date:"d M Y" }}</dd>
+                <dt>Certificate file</dt><dd>{{ authority.certificate_file.name|default:"Not recorded" }}</dd>
+                <dt>Signature / key details</dt><dd>Not available in the CA database record</dd>
+            </dl>
+        {% else %}
+            <p class="empty">No active Certificate Authority is configured.</p>
+        {% endif %}
+
+        <div class="card-head" style="margin-top:24px"><h3>Certificate Distribution by Status</h3></div>
+        <div class="chart-row"><span>Valid</span><div class="bar-track"><div class="bar bar-green" style="width:{{ valid_share }}%"></div></div><strong>{{ valid_chart }}</strong></div>
+        <div class="chart-row"><span>Revoked</span><div class="bar-track"><div class="bar bar-rose" style="width:{{ revoked_share }}%"></div></div><strong>{{ revoked_chart }}</strong></div>
+        <div class="chart-row"><span>Expired</span><div class="bar-track"><div class="bar bar-amber" style="width:{{ expired_share }}%"></div></div><strong>{{ expired_chart }}</strong></div>
+    </article>
+
+    {% if dashboard_role == "ADMIN" %}
+    <article class="card">
+        <div class="card-head"><h2>Recent PKI Audit &amp; Activity Logs</h2><a href="{% url 'audit-logs' %}">View all activities</a></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Timestamp</th><th>Event</th><th>Subject / Details</th><th>Initiated By</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for activity in recent_activities %}
+                    <tr>
+                        <td>{{ activity.timestamp|date:"d M Y, H:i" }}</td>
+                        <td>{{ activity.action }}</td>
+                        <td>{{ activity.description|default:"—"|truncatechars:80 }}</td>
+                        <td>{% if activity.user %}{{ activity.user.get_username }}{% else %}System{% endif %}</td>
+                        <td>{% if activity.result == "SUCCESS" %}<span class="pill pill-success">Success</span>{% else %}<span class="pill pill-danger">Failure</span>{% endif %}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td class="empty" colspan="5">No audit activity recorded yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+    {% endif %}
+</section>
+{% endif %}
+
+<section class="card" style="margin-top:18px">
+    <div class="card-head"><h2>Quick Certificate Actions</h2></div>
+    <div class="quick-grid">
+        <a class="quick-card" href="{% url 'verification' %}">Verify Certificate File<span>Open the certificate verification workspace</span></a>
+        {% if dashboard_role == "ADMIN" %}
+        <a class="quick-card" href="{% url 'revocation-crl' %}">Check Revocation Status<span>Review current revoked certificates and CRL records</span></a>
+        <a class="quick-card" href="{% url 'request-issuance' %}">Certificate Requests<span>{{ pending_requests }} pending approval{{ pending_requests|pluralize }}</span></a>
+        {% elif dashboard_role == "APPLICANT" %}
+        <a class="quick-card" href="{% url 'request-issuance' %}">My Certificate Requests<span>{{ pending_requests }} pending approval{{ pending_requests|pluralize }}</span></a>
+        {% endif %}
+        {% if dashboard_role == "ADMIN" or dashboard_role == "APPLICANT" %}
+        <a class="quick-card" href="{% url 'lifecycle' %}">Lifecycle Monitoring<span>Review certificates nearing expiry</span></a>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
