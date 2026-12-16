@@ -207,6 +207,7 @@ def _shared_context(request, active_page, page_title, page_actions=None):
 )
 def dashboard(request):
     now = timezone.now()
+    sync_expired_certificates(now=now, actor=request.user)
     soon = now + timedelta(days=30)
     certificates = Certificate.objects.all()
     profile = UserProfile.objects.filter(user=request.user).first()
@@ -239,9 +240,15 @@ def dashboard(request):
         pending_requests = CertificateRequest.objects.filter(
             status=CertificateRequest.Status.PENDING
         ).count()
-        recent_activities = AuditLog.objects.select_related("user").order_by(
-            "-timestamp"
-        )[:8]
+        recent_activities = (
+            AuditLog.objects.select_related("user")
+            .exclude(
+                Q(resource_type__iexact="Authentication")
+                | Q(action__startswith="AUTHENTICATION_")
+                | Q(action__startswith="SUSPICIOUS_AUTHENTICATION_")
+            )
+            .order_by("-timestamp")[:5]
+        )
     elif dashboard_role == UserProfile.Role.APPLICANT:
         applicant_requests = CertificateRequest.objects.filter(
             applicant=request.user
@@ -886,6 +893,8 @@ def verification(request):
     verification_form = CertificateUploadForm()
     verification_result = None
     verification_error = None
+    verification_checks = None
+    verification_summary = None
     root_authority = CertificateAuthority.objects.filter(
         ca_type=CertificateAuthority.Type.ROOT,
         is_active=True,
@@ -909,6 +918,79 @@ def verification(request):
                     certificate,
                     authorities,
                 )
+                chain = verification_result["chain"]
+                leaf = chain[0] if chain else {}
+                signature_valid = verification_result["signature_valid"]
+                currently_valid = verification_result["currently_valid"]
+                issuer_trusted = (
+                    verification_result["chain_complete"]
+                    and verification_result["issuer_matches"]
+                )
+                revocation_clear = bool(chain) and all(
+                    item["revocation_status"]
+                    not in {"REVOKED", "SUSPENDED", "INVALID"}
+                    for item in chain
+                )
+                key_usage_valid = (
+                    verification_result["digital_signature_allowed"]
+                    and bool(leaf.get("constraints_valid"))
+                )
+                verification_checks = [
+                    {
+                        "label": "Signature Integrity",
+                        "passed": signature_valid,
+                        "explanation": (
+                            "The certificate signature matches its issuer."
+                            if signature_valid
+                            else "The certificate signature could not be validated."
+                        ),
+                    },
+                    {
+                        "label": "Validity Period",
+                        "passed": currently_valid,
+                        "explanation": (
+                            "The certificate is within its validity dates."
+                            if currently_valid
+                            else "The certificate is outside its validity dates."
+                        ),
+                    },
+                    {
+                        "label": "Issuer & Chain of Trust",
+                        "passed": issuer_trusted,
+                        "explanation": (
+                            "The issuer and registered certificate chain are trusted."
+                            if issuer_trusted
+                            else "The issuer or registered certificate chain could not be trusted."
+                        ),
+                    },
+                    {
+                        "label": "Revocation/CRL Status",
+                        "passed": revocation_clear,
+                        "explanation": (
+                            "No certificate in the evaluated chain is marked revoked or invalid."
+                            if revocation_clear
+                            else "A revocation or CRL issue was found, or the chain could not be checked."
+                        ),
+                    },
+                    {
+                        "label": "Key Usage & Security Configuration",
+                        "passed": key_usage_valid,
+                        "explanation": (
+                            "Key usage and certificate constraints permit the requested role."
+                            if key_usage_valid
+                            else "Key usage or certificate constraints do not permit the requested role."
+                        ),
+                    },
+                ]
+                verification_summary = {
+                    "subject": leaf.get("subject")
+                    or certificate.subject.rfc4514_string(),
+                    "issuer": leaf.get("issuer")
+                    or certificate.issuer.rfc4514_string(),
+                    "serial_number": leaf.get(
+                        "serial_number", format(certificate.serial_number, "X")
+                    ),
+                }
                 crl_failure = any(
                     component.get("revocation_status") == "INVALID"
                     for component in verification_result["chain"]
@@ -987,6 +1069,8 @@ def verification(request):
         "verification_form": verification_form,
         "verification_result": verification_result,
         "verification_error": verification_error,
+        "verification_checks": verification_checks,
+        "verification_summary": verification_summary,
     })
     return render(request, "certificates/workspace.html", context)
 
@@ -1437,7 +1521,7 @@ def lifecycle(request):
         request,
         "lifecycle",
         "Lifecycle & Monitoring",
-        [{"label": "Refresh Lifecycle", "href": reverse("lifecycle"), "primary": True}],
+        [{"label": "Refresh Lifecycle", "href": reverse("lifecycle")}],
     )
     context.update({
         "lifecycle_certificates": [entry["certificate"] for entry in lifecycle_entries],
@@ -1451,6 +1535,7 @@ def lifecycle(request):
         ).count(),
         "expired_count": base_qs.filter(status=Certificate.Status.EXPIRED).count(),
         "revoked_count": base_qs.filter(status=Certificate.Status.REVOKED).count(),
+        "suspended_count": base_qs.filter(status=Certificate.Status.SUSPENDED).count(),
         "renewal_form": CertificateRenewalForm(),
         "lifecycle_history": lifecycle_history,
         "now": now,
@@ -1747,12 +1832,21 @@ def audit_logs(request):
         request,
         "audit-logs",
         "Audit & Security Assessment",
-        [{"label": "Refresh", "href": "", "primary": True}],
+        [{"label": "Refresh", "href": ""}],
     )
     filter_form = AuditLogFilterForm(request.GET or None)
     events = AuditLog.objects.select_related("user").order_by("-timestamp")
     if filter_form.is_valid():
         filters = filter_form.cleaned_data
+        authentication_events = (
+            Q(resource_type__iexact="Authentication")
+            | Q(action__startswith="AUTHENTICATION_")
+            | Q(action__startswith="SUSPICIOUS_AUTHENTICATION_")
+        )
+        if filters["category"] == "PKI":
+            events = events.exclude(authentication_events)
+        elif filters["category"] == "AUTHENTICATION":
+            events = events.filter(authentication_events)
         if filters["user"]:
             events = events.filter(
                 Q(user__username__icontains=filters["user"])
@@ -1918,6 +2012,10 @@ def review_certificate_request(request, pk):
 
     action = request.POST.get("action")
     form = CertificateReviewForm(request.POST)
+    if action == "approve":
+        form.fields["rejection_reason"].required = False
+    elif action == "reject":
+        form.fields["ca_password"].required = False
 
     if action == "reject":
         if not form.is_valid():
@@ -2132,11 +2230,9 @@ def register(request):
     else:
         form = UserRegistrationForm()
 
-    return render(
-        request,
-        "certificates/auth/register.html",
-        {"form": form},
-    )
+    context = _shared_context(request, "register", "Create Account")
+    context.update({"form": form})
+    return render(request, "certificates/auth/register.html", context)
 
 
 def user_login(request):
@@ -2165,11 +2261,9 @@ def user_login(request):
     else:
         form = AuthenticationForm()
 
-    return render(
-        request,
-        "certificates/auth/login.html",
-        {"form": form, "next": redirect_to},
-    )
+    context = _shared_context(request, "login", "Sign In")
+    context.update({"form": form, "next": redirect_to})
+    return render(request, "certificates/auth/login.html", context)
 
 
 @login_required

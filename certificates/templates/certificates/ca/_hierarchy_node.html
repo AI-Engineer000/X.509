@@ -15,26 +15,25 @@
             <dt>Parent CA</dt>
             <dd>{% if node.authority.parent %}{{ node.authority.parent.name }}{% else %}None (Root){% endif %}</dd>
             <dt>Serial Number</dt>
-            <dd>{{ node.authority.serial_number }}</dd>
+            <dd class="copy-field"><code class="technical-value">{{ node.authority.serial_number }}</code><button class="copy-button" type="button" data-copy-value="{{ node.authority.serial_number }}" aria-label="Copy CA serial number">Copy</button></dd>
             <dt>Validity</dt>
             <dd>{{ node.authority.valid_from|date:"d M Y, H:i" }} – {{ node.authority.valid_until|date:"d M Y, H:i" }}</dd>
         </dl>
         <div class="toolbar" style="justify-content:flex-start">
             <a class="button" href="{% url 'ca-detail' node.authority.pk %}">View CA Details</a>
-            <a class="button" href="{% url 'download-authority-certificate' node.authority.pk 'pem' %}">Download PEM</a>
-            <a class="button" href="{% url 'download-authority-certificate' node.authority.pk 'crt' %}">Download CRT</a>
         </div>
         {% if user_role == "ADMIN" and node.authority.can_issue %}
-        <form method="post" action="{% url 'rotate-ca-key' node.authority.pk %}" class="card" style="margin-top:10px">
+        <form method="post" action="{% url 'rotate-ca-key' node.authority.pk %}" class="card rotate-ca-form" style="margin-top:10px">
             {% csrf_token %}
             <h4>Rotate CA Key</h4>
-            <label>{% if node.authority.ca_type == "ROOT" %}Current Root CA password{% else %}Parent CA password{% endif %}
+            <label>Current password
+                <span class="field-help">{% if node.authority.ca_type == "ROOT" %}Root CA password{% else %}Parent CA password{% endif %}</span>
                 <input type="password" name="signer_password" required autocomplete="current-password">
             </label>
             <label>New CA key password
                 <input type="password" name="new_key_password" minlength="12" required autocomplete="new-password">
             </label>
-            <button class="button button-primary" type="submit">Create New CA Version</button>
+            <button class="button button-warning" type="submit">Create New CA Version</button>
         </form>
         {% endif %}
     </div>

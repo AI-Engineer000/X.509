@@ -1,25 +1,44 @@
 {% extends "certificates/base.html" %}
 
+{% block title %}Sign In | X.509 PKI Platform{% endblock %}
+
 {% block content %}
-<section class="card" style="max-width:450px;margin:50px auto">
-    <h2>Sign In</h2>
-
-    <form method="POST">
-        {% csrf_token %}
-        {% if next %}
-        <input type="hidden" name="next" value="{{ next }}">
+<div class="auth-layout">
+    <aside class="auth-intro">
+        <span class="auth-kicker">CERTIFICATE MANAGEMENT</span>
+        <h1>X.509 PKI Platform</h1>
+        <p>Simulated PKI environment for certificate issuance, verification, and revocation.</p>
+        {% if not active_authorities %}
+        <div class="auth-ca-note" role="note">
+            <strong>Root CA not configured</strong>
+            <span>Set the server-side CA key path to enable signing operations.</span>
+        </div>
         {% endif %}
+    </aside>
 
-        {{ form.as_p }}
-
-        <button type="submit" class="button button-primary">
-            Login
-        </button>
-    </form>
-
-    <p>
-        Don't have an account?
-        <a href="{% url 'register' %}">Register</a>
-    </p>
-</section>
+    <section class="card auth-card">
+        <header class="auth-card-header">
+            <span class="auth-kicker">SECURE ACCESS</span>
+            <h2>Sign in to your account</h2>
+            <p>Use your platform credentials to continue.</p>
+        </header>
+        <form method="POST" class="auth-form">
+            {% csrf_token %}
+            {% if next %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
+            {{ form.non_field_errors }}
+            {% for field in form %}
+            <div class="auth-field">
+                {{ field.label_tag }}
+                {{ field }}
+                {% if field.help_text %}<div class="field-help">{{ field.help_text }}</div>{% endif %}
+                {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+            </div>
+            {% endfor %}
+            <button type="submit" class="button button-primary auth-submit">Sign In</button>
+        </form>
+        <p class="auth-switch">Don't have an account? <a href="{% url 'register' %}">Register</a></p>
+    </section>
+</div>
 {% endblock %}

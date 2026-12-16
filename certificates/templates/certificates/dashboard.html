@@ -1,4 +1,5 @@
 {% extends "certificates/base.html" %}
+{% load audit_tags %}
 
 {% block title %}Dashboard | X.509 PKI Platform{% endblock %}
 
@@ -6,28 +7,33 @@
 <section class="grid kpi-grid" aria-label="Certificate metrics">
     <article class="card">
         <p class="metric-label">{% if dashboard_role == "APPLICANT" %}My Certificates{% else %}Total Certificates{% endif %}</p>
-        <h2 class="metric-value">{{ total_certificates }}</h2>
-        <p class="metric-foot">{% if dashboard_role == "APPLICANT" %}Issued to you{% else %}Recorded in this platform{% endif %}</p>
+        <h2 class="metric-value{% if not total_certificates %} is-zero{% endif %}">{{ total_certificates }}</h2>
+        <p class="metric-foot">Certificate records</p>
+        {% if not total_certificates %}
+        <p class="metric-hint">No certificates issued yet —
+            {% if dashboard_role == "ADMIN" or dashboard_role == "APPLICANT" %}<a href="{% url 'request-issuance' %}">Submit a CSR to begin.</a>{% else %}Submit a CSR to begin.{% endif %}
+        </p>
+        {% endif %}
     </article>
     <article class="card">
         <p class="metric-label">Valid / Active</p>
-        <h2 class="metric-value">{{ valid_certificates }}</h2>
-        <p class="metric-foot"><span class="pill pill-success">{{ valid_percentage }}% of total</span></p>
+        <h2 class="metric-value{% if not valid_certificates %} is-zero{% endif %}">{{ valid_certificates }}</h2>
+        <p class="metric-foot">{{ valid_percentage }}% of total</p>
     </article>
     <article class="card">
         <p class="metric-label">Revoked</p>
-        <h2 class="metric-value">{{ revoked_certificates }}</h2>
-        <p class="metric-foot"><span class="pill pill-danger">Revoked status</span></p>
+        <h2 class="metric-value{% if not revoked_certificates %} is-zero{% endif %}">{{ revoked_certificates }}</h2>
+        <p class="metric-foot">Revocation records</p>
     </article>
     <article class="card">
         <p class="metric-label">Expired</p>
-        <h2 class="metric-value">{{ expired_certificates }}</h2>
-        <p class="metric-foot">Status or validity date</p>
+        <h2 class="metric-value{% if not expired_certificates %} is-zero{% endif %}">{{ expired_certificates }}</h2>
+        <p class="metric-foot">Past validity date</p>
     </article>
     <article class="card">
         <p class="metric-label">Expiring Soon</p>
-        <h2 class="metric-value">{{ expiring_soon }}</h2>
-        <p class="metric-foot">Within the next 30 days</p>
+        <h2 class="metric-value{% if not expiring_soon %} is-zero{% endif %}">{{ expiring_soon }}</h2>
+        <p class="metric-foot">Within next 30 days</p>
     </article>
 </section>
 
@@ -60,7 +66,7 @@
                 <tbody>
                     {% for certificate in applicant_certificates %}
                     <tr>
-                        <td>{{ certificate.serial_number }}</td>
+                        <td class="copy-field"><code class="technical-value">{{ certificate.serial_number }}</code><button class="copy-button" type="button" data-copy-value="{{ certificate.serial_number }}" aria-label="Copy certificate serial number">Copy</button></td>
                         <td>{{ certificate.get_status_display }}</td>
                         <td>{{ certificate.expiry_date|date:"d M Y" }}</td>
                     </tr>
@@ -76,15 +82,25 @@
 <section class="grid two-col">
     <article class="card">
         <div class="card-head"><h2>Certificate Authority Details</h2>
-            {% if authority %}<span class="pill pill-success">ACTIVE</span>{% else %}<span class="pill pill-warning">NOT CONFIGURED</span>{% endif %}
+            {% if authority %}<span class="pill pill-success"><span class="status-dot" aria-hidden="true"></span>ACTIVE</span>{% else %}<span class="pill pill-warning"><span class="status-dot" aria-hidden="true"></span>NOT CONFIGURED</span>{% endif %}
         </div>
         {% if authority %}
             <dl class="kv">
                 <dt>Common Name</dt><dd>{{ authority.name }}</dd>
                 <dt>Subject</dt><dd>{{ authority.subject|default:"Not recorded" }}</dd>
-                <dt>Serial Number</dt><dd>{{ authority.serial_number }}</dd>
+                <dt>Serial Number</dt>
+                <dd class="copy-field">
+                    <code class="technical-value">{{ authority.serial_number }}</code>
+                    <button class="copy-button" type="button" data-copy-value="{{ authority.serial_number }}" aria-label="Copy CA serial number">Copy</button>
+                </dd>
                 <dt>Validity</dt><dd>{{ authority.valid_from|date:"d M Y" }} – {{ authority.valid_until|date:"d M Y" }}</dd>
-                <dt>Certificate file</dt><dd>{{ authority.certificate_file.name|default:"Not recorded" }}</dd>
+                <dt>Certificate File</dt>
+                <dd class="copy-field">
+                    {% if authority.certificate_file %}
+                    <code class="technical-value" title="{{ authority.certificate_file.name }}">{{ authority.certificate_file.name|cut:"ca_certificates/" }}</code>
+                    <button class="copy-button" type="button" data-copy-value="{{ authority.certificate_file.name }}" aria-label="Copy full CA certificate path">Copy path</button>
+                    {% else %}Not recorded{% endif %}
+                </dd>
                 <dt>Signature / key details</dt><dd>Not available in the CA database record</dd>
             </dl>
         {% else %}
@@ -101,19 +117,32 @@
     <article class="card">
         <div class="card-head"><h2>Recent PKI Audit &amp; Activity Logs</h2><a href="{% url 'audit-logs' %}">View all activities</a></div>
         <div class="table-wrap">
-            <table>
+            <table class="audit-table dashboard-audit-table">
                 <thead><tr><th>Timestamp</th><th>Event</th><th>Subject / Details</th><th>Initiated By</th><th>Status</th></tr></thead>
                 <tbody>
                     {% for activity in recent_activities %}
                     <tr>
-                        <td>{{ activity.timestamp|date:"d M Y, H:i" }}</td>
-                        <td>{{ activity.action }}</td>
-                        <td>{{ activity.description|default:"—"|truncatechars:80 }}</td>
-                        <td>{% if activity.user %}{{ activity.user.get_username }}{% else %}System{% endif %}</td>
-                        <td>{% if activity.result == "SUCCESS" %}<span class="pill pill-success">Success</span>{% else %}<span class="pill pill-danger">Failure</span>{% endif %}</td>
+                        <td class="timestamp">{{ activity.timestamp|date:"d M Y, H:i" }}</td>
+                        <td class="event-cell">{{ activity.action|humanize_event }}</td>
+                        <td class="details-cell">
+                            {% if "Unexpected issuance failure" in activity.description %}
+                                Issuance failed — check CA key configuration or request details (request <code class="technical-value">#{{ activity.resource_identifier }}</code>).
+                            {% else %}
+                                {{ activity.description|default:"—"|truncatechars:80 }}
+                            {% endif %}
+                        </td>
+                        <td class="actor-cell">{% if activity.user %}{{ activity.user.get_username }}{% else %}System{% endif %}</td>
+                        <td class="status-cell">{% if activity.result == "SUCCESS" %}<span class="pill pill-success">Success</span>{% else %}<span class="pill pill-danger">Failure</span>{% endif %}</td>
                     </tr>
                     {% empty %}
-                    <tr><td class="empty" colspan="5">No audit activity recorded yet.</td></tr>
+                    <tr><td class="empty" colspan="5">
+                        <div class="empty-state">
+                            <span class="empty-state-mark" aria-hidden="true">i</span>
+                            <strong>No PKI activity yet</strong>
+                            <span>Submit a CSR to start the certificate lifecycle.</span>
+                            <a href="{% url 'audit-logs' %}">Open audit logs</a>
+                        </div>
+                    </td></tr>
                     {% endfor %}
                 </tbody>
             </table>

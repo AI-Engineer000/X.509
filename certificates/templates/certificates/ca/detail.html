@@ -24,7 +24,7 @@
         <dt>Issuer</dt>
         <dd>{% if certificate %}{{ certificate.issuer.rfc4514_string }}{% else %}Unavailable{% endif %}</dd>
         <dt>Serial Number</dt>
-        <dd>{{ authority.serial_number }}</dd>
+        <dd class="copy-field"><code class="technical-value">{{ authority.serial_number }}</code><button class="copy-button" type="button" data-copy-value="{{ authority.serial_number }}" aria-label="Copy CA serial number">Copy</button></dd>
         <dt>Valid From</dt>
         <dd>{{ authority.valid_from|date:"d M Y, H:i" }}</dd>
         <dt>Valid Until</dt>
@@ -36,6 +36,10 @@
         <dt>Private Key</dt>
         <dd>Protected server-side; never displayed or downloadable.</dd>
     </dl>
+    <div class="toolbar" style="justify-content:flex-start;margin-top:18px">
+        <a class="button" href="{% url 'download-authority-certificate' authority.pk 'pem' %}">Download PEM</a>
+        <a class="button" href="{% url 'download-authority-certificate' authority.pk 'crt' %}">Download CRT</a>
+    </div>
 </section>
 
 {% if certificate %}

@@ -1,20 +1,14 @@
 {% extends "certificates/base.html" %}
+{% load audit_tags %}
 
 {% block title %}{{ page_title }} | X.509 PKI Platform{% endblock %}
 
 {% block content %}
-<div class="notice">
-    Display and review workspace. Signing, issuance, revocation, and downloadable certificate operations are not enabled
-    from this page yet.
-</div>
 
 {% if workspace == "ca" %}
 <section class="card" style="margin-bottom:18px">
     <div class="card-head">
         <h2>Certificate Authority Hierarchy</h2>
-        {% if user_role == "ADMIN" %}
-        <a class="button button-primary" href="{% url 'create-subordinate-ca' %}">Create Subordinate CA</a>
-        {% endif %}
     </div>
     {% if ca_hierarchy %}
     <ul class="ca-hierarchy">
@@ -51,7 +45,7 @@
             <dt>Signature Algorithm</dt>
             <dd>{{ ca_signature_algorithm|default:"Unavailable" }}</dd>
             <dt>Serial Number</dt>
-            <dd>{{ ca_authority.serial_number }}</dd>
+            <dd><code class="technical-value">{{ ca_authority.serial_number }}</code></dd>
             <dt>Valid From</dt>
             <dd>{{ ca_authority.valid_from|date:"d M Y, H:i" }}</dd>
             <dt>Valid Until</dt>
@@ -60,7 +54,12 @@
             <dd>{% if ca_authority.is_active %}<span class="pill pill-success">Active</span>{% else %}<span
                     class="pill pill-warning">Inactive</span>{% endif %}</dd>
             <dt>Certificate file</dt>
-            <dd>{{ ca_authority.certificate_file.name|default:"Not recorded" }}</dd>
+            <dd class="copy-field">
+                {% if ca_authority.certificate_file %}
+                <code class="technical-value" title="{{ ca_authority.certificate_file.name }}">{{ ca_authority.certificate_file.name|cut:"ca_certificates/" }}</code>
+                <button class="copy-button" type="button" data-copy-value="{{ ca_authority.certificate_file.name }}" aria-label="Copy full CA certificate path">Copy path</button>
+                {% else %}Not recorded{% endif %}
+            </dd>
             <dt>Private key</dt>
             <dd>Never exposed or downloadable</dd>
         </dl>
@@ -75,15 +74,18 @@
             </div>
             {% if ca_pem_content %}
             <p class="muted">Public Root CA certificate in PEM encoding. Private keys are never displayed or served.</p>
-            <pre class="code-box">{{ ca_pem_content }}</pre>
+            <div class="pem-copy-row">
+                <button class="copy-button" type="button" data-copy-target="#ca-pem-content">Copy PEM</button>
+            </div>
+            <pre id="ca-pem-content" class="code-box">{{ ca_pem_content }}</pre>
             <div class="toolbar" style="justify-content:flex-start">
-                <a class="button button-primary" href="{% url 'download-ca-certificate' 'pem' %}">Download PEM
+                <a class="button" href="{% url 'download-ca-certificate' 'pem' %}">Download PEM
                     (.pem)</a>
                 <a class="button" href="{% url 'download-ca-certificate' 'crt' %}">Download CRT (.crt)</a>
             </div>
             {% else %}
             <p class="muted">{{ ca_error_message|default:"Public certificate content is unavailable." }}</p>
-            <pre class="code-box">-----BEGIN CERTIFICATE-----
+            <pre id="ca-pem-content" class="code-box">-----BEGIN CERTIFICATE-----
 Public certificate preview unavailable
 -----END CERTIFICATE-----</pre>
             <span class="button button-disabled" aria-disabled="true">Download PEM — unavailable</span>
@@ -128,7 +130,18 @@ Public certificate preview unavailable
                         Upload CSR File
                     </label>
 
-                    {{ csr_form.csr_file }}
+                    <label class="file-dropzone"
+                        for="{{ csr_form.csr_file.id_for_label }}"
+                        data-default-name="Drop CSR file here or click to browse">
+                        <span class="dropzone-mark" aria-hidden="true">↑</span>
+                        <strong class="file-dropzone-name">Drop CSR file here or click to browse</strong>
+                        <span class="field-help">Accepted: .csr, .pem (PEM-encoded Certificate Signing Request)</span>
+                        <input type="file"
+                            name="{{ csr_form.csr_file.html_name }}"
+                            id="{{ csr_form.csr_file.id_for_label }}"
+                            accept=".csr,.pem"
+                            required>
+                    </label>
 
                     {% if csr_form.csr_file.help_text %}
                     <p class="field-help">
@@ -155,11 +168,13 @@ Public certificate preview unavailable
                 <h2>Pending Certificate Requests</h2>
             </div>
             {% for item in pending_requests %}
-            <article class="card" style="margin-bottom:12px">
-                <p><strong>Request ID:</strong> #{{ item.id }}</p>
-                <p><strong>Applicant:</strong> {{ item.applicant.username }}</p>
-                <p><strong>Subject:</strong> {{ item.subject }}</p>
-                <p><strong>Submitted:</strong> {{ item.submitted_at }}</p>
+            <article class="card request-card" style="margin-bottom:12px">
+                <dl class="request-meta">
+                    <dt>Request ID</dt><dd><code class="technical-value">#{{ item.id }}</code></dd>
+                    <dt>Applicant</dt><dd>{{ item.applicant.username }}</dd>
+                    <dt>Subject</dt><dd>{{ item.subject }}</dd>
+                    <dt>Submitted</dt><dd>{{ item.submitted_at }}</dd>
+                </dl>
 
                 <form method="post" action="{% url 'review-certificate-request' item.id %}">
                     {% csrf_token %}
@@ -169,16 +184,17 @@ Public certificate preview unavailable
                         {{ review_form.ca_password }}
                     </div>
 
-                    <button type="submit" name="action" value="approve" class="button button-primary">
+                    <button type="submit" name="action" value="approve" formnovalidate class="button button-primary">
                         Approve &amp; Issue Certificate
                     </button>
 
+                    <hr class="request-divider">
                     <div class="field" style="margin-top:12px">
                         <label for="rejection-reason-{{ item.id }}">Rejection Reason</label>
                         {{ review_form.rejection_reason }}
                     </div>
 
-                    <button type="submit" name="action" value="reject" class="button button-danger">
+                    <button type="submit" name="action" value="reject" formnovalidate class="button button-danger">
                         Reject Request
                     </button>
                 </form>
@@ -196,7 +212,7 @@ Public certificate preview unavailable
         </div>
         {% for certificate in issued_certificates %}
         <article class="card" style="margin-bottom:12px">
-            <p><strong>Serial Number:</strong> {{ certificate.serial_number }}</p>
+            <p><strong>Serial Number:</strong> <span class="copy-field"><code class="technical-value">{{ certificate.serial_number }}</code><button class="copy-button" type="button" data-copy-value="{{ certificate.serial_number }}" aria-label="Copy certificate serial number">Copy</button></span></p>
             <p><strong>Subject:</strong> {{ certificate.subject }}</p>
             <p><strong>Issued:</strong> {{ certificate.issued_at }}</p>
             <p><strong>Expires:</strong> {{ certificate.expiry_date }}</p>
@@ -207,13 +223,17 @@ Public certificate preview unavailable
             </a>
         </article>
         {% empty %}
-        <p class="empty">You do not have any issued certificates yet.</p>
+        <div class="empty empty-state">
+            <span class="empty-state-mark" aria-hidden="true">i</span>
+            <strong>No issued certificates yet</strong>
+            <span>Certificates issued to you will appear here.</span>
+        </div>
         {% endfor %}
     </section>
 </div>
 
 {% elif workspace == "verification" %}
-<div class="content-grid">
+<div class="content-grid verification-grid">
     <section class="card" id="verify-certificate">
         <div class="card-head">
             <h2>Certificate Verification</h2>
@@ -228,7 +248,12 @@ Public certificate preview unavailable
                 <label for="{{ verification_form.certificate_file.id_for_label }}">
                     {{ verification_form.certificate_file.label }}
                 </label>
-                {{ verification_form.certificate_file }}
+                <div class="file-dropzone" data-default-name="Drop a certificate here or browse">
+                    <span class="dropzone-mark" aria-hidden="true">↑</span>
+                    <strong class="file-dropzone-name">Drop a certificate here or browse</strong>
+                    <span class="field-help">PEM, CRT, or CER · Maximum 100 KB</span>
+                    {{ verification_form.certificate_file }}
+                </div>
                 {% if verification_form.certificate_file.help_text %}
                 <p class="field-help">{{ verification_form.certificate_file.help_text }}</p>
                 {% endif %}
@@ -252,7 +277,7 @@ Public certificate preview unavailable
         </div>
         {% endif %}
     </section>
-    <section class="card">
+    <section class="card verification-results">
         <div class="card-head">
             <h2>Verification Results</h2>
             {% if verification_result %}
@@ -264,26 +289,30 @@ Public certificate preview unavailable
             {% endif %}
         </div>
         {% if verification_result %}
-        <dl class="kv">
-            <dt>Overall Status</dt>
-            <dd>
-                {% if verification_result.overall_valid %}
-                <strong>VALID</strong>
-                {% else %}
-                <strong>INVALID</strong>
-                {% endif %}
+        <div class="verdict-banner {% if verification_result.overall_valid %}verdict-pass{% else %}verdict-fail{% endif %}">
+            <strong>{% if verification_result.overall_valid %}Certificate verified{% else %}Certificate verification failed{% endif %}</strong>
+            <span>{% if verification_result.overall_valid %}All required checks passed for the registered trust chain.{% else %}One or more trust, validity, usage, or revocation checks need attention.{% endif %}</span>
+        </div>
+        {% if verification_summary %}
+        <dl class="verification-summary">
+            <dt>Subject</dt><dd>{{ verification_summary.subject }}</dd>
+            <dt>Issuer</dt><dd>{{ verification_summary.issuer }}</dd>
+            <dt>Serial Number</dt>
+            <dd class="copy-field">
+                <code class="technical-value">{{ verification_summary.serial_number }}</code>
+                <button class="copy-button" type="button" data-copy-value="{{ verification_summary.serial_number }}" aria-label="Copy certificate serial number">Copy</button>
             </dd>
-            <dt>Issuer Matches Root CA</dt>
-            <dd>{{ verification_result.issuer_matches|yesno:"Yes,No" }}</dd>
-            <dt>Digital Signature Valid</dt>
-            <dd>{{ verification_result.signature_valid|yesno:"Yes,No" }}</dd>
-            <dt>Within Validity Period</dt>
-            <dd>{{ verification_result.currently_valid|yesno:"Yes,No" }}</dd>
-            <dt>End-Entity Certificate</dt>
-            <dd>{{ verification_result.is_end_entity|yesno:"Yes,No" }}</dd>
-            <dt>Digital Signature Allowed</dt>
-            <dd>{{ verification_result.digital_signature_allowed|yesno:"Yes,No" }}</dd>
         </dl>
+        {% endif %}
+        <div class="verification-checks" aria-label="Certificate validation checks">
+            {% for check in verification_checks %}
+            <article class="verification-check {% if check.passed %}check-pass{% else %}check-fail{% endif %}">
+                <span class="check-indicator" aria-hidden="true">{% if check.passed %}✓{% else %}!{% endif %}</span>
+                <div><strong>{{ check.label }}</strong><p>{{ check.explanation }}</p></div>
+                <span class="pill {% if check.passed %}pill-success{% else %}pill-danger{% endif %}">{% if check.passed %}Pass{% else %}Fail{% endif %}</span>
+            </article>
+            {% endfor %}
+        </div>
         {% if verification_result.errors %}
         <div class="notice" style="background:#ffe4e6;color:#be123c;">
             <strong>Verification issues</strong>
@@ -304,7 +333,7 @@ Public certificate preview unavailable
                     <tr>
                         <td>{{ item.label }}</td>
                         <td>{{ item.subject }}</td>
-                        <td>{{ item.serial_number }}</td>
+                        <td><code class="technical-value">{{ item.serial_number }}</code></td>
                         <td>{{ item.issuer_matches|yesno:"Yes,No" }}</td>
                         <td>{{ item.signature_valid|yesno:"Valid,Invalid" }}</td>
                         <td>{{ item.currently_valid|yesno:"Valid,Invalid" }}</td>
@@ -319,7 +348,20 @@ Public certificate preview unavailable
         <p class="muted">OCSP responder endpoint: <code>{% url 'ocsp-responder' %}</code> (POST DER request; server-side issuer signing configuration required).</p>
         {% endif %}
         {% else %}
-        <div class="notice">No verification result is available yet.</div>
+        <div class="verification-empty">
+            <span class="empty-state-mark" aria-hidden="true">i</span>
+            <div class="verification-empty-copy">
+                <strong>No verification result yet</strong>
+                <p>Upload a certificate to see its chain and validation results.</p>
+            </div>
+            <ul class="verification-preview">
+                <li><span>Signature Integrity</span><span class="pill pill-info">Pending</span></li>
+                <li><span>Validity Period</span><span class="pill pill-info">Pending</span></li>
+                <li><span>Issuer &amp; Chain of Trust</span><span class="pill pill-info">Pending</span></li>
+                <li><span>Revocation/CRL Status</span><span class="pill pill-info">Pending</span></li>
+                <li><span>Key Usage &amp; Security Configuration</span><span class="pill pill-info">Pending</span></li>
+            </ul>
+        </div>
         {% endif %}
     </section>
 </div>
@@ -344,15 +386,29 @@ Public certificate preview unavailable
             <form method="POST">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="revoke">
-                {{ revocation_form.as_p }}
+                {{ revocation_form.non_field_errors }}
+                <p class="mutually-exclusive">Choose exactly one target: an issued certificate or a subordinate CA.</p>
+                {% for field in revocation_form %}
+                    {% if field.name == "certificate" or field.name == "revoked_authority" %}
+                    <div class="choice-field" data-exclusive-choice>
+                        {{ field.label_tag }}
+                        {% if field.name == "revoked_authority" %}<p class="field-help">Optional — use this only when revoking a subordinate CA.</p>{% endif %}
+                        {{ field }}
+                        {% for error in field.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="field">
+                        {{ field.label_tag }}
+                        {{ field }}
+                        {% for error in field.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+                    {% endif %}
+                {% endfor %}
+                <p class="alert-warning">Revocation permanently changes certificate trust status. Confirm the selected certificate or subordinate CA and reason before continuing.</p>
                 <button type="submit" class="button button-danger">
                     Revoke Certificate
                 </button>
             </form>
-            <p class="notice">
-                Revocation is an important certificate lifecycle action.
-                Confirm the certificate and reason before submitting.
-            </p>
         </section>
         <!-- CRL Publisher -->
         <section class="card" id="crl-publisher">
@@ -409,7 +465,10 @@ Public certificate preview unavailable
                 <tbody>
                     {% for record in revocation_records %}
                     <tr>
-                        <td>{% if record.certificate %}{{ record.certificate.serial_number }}{% else %}{{ record.revoked_authority.serial_number }}{% endif %}</td>
+                        <td class="copy-field">
+                            <code class="technical-value">{% if record.certificate %}{{ record.certificate.serial_number }}{% else %}{{ record.revoked_authority.serial_number }}{% endif %}</code>
+                            <button class="copy-button" type="button" data-copy-value="{% if record.certificate %}{{ record.certificate.serial_number }}{% else %}{{ record.revoked_authority.serial_number }}{% endif %}" aria-label="Copy revoked certificate serial number">Copy</button>
+                        </td>
                         <td>{% if record.certificate %}{{ record.certificate.subject }}{% else %}{{ record.revoked_authority.subject }}{% endif %}</td>
                         <td>{{ record.revoked_at|date:"d M Y, H:i" }}</td>
                         <td>{{ record.reason }}</td>
@@ -454,12 +513,12 @@ Public certificate preview unavailable
     <div class="card-head">
         <h2>Certificate Lifecycle &amp; Renewal</h2>
         <div class="toolbar">
-            <a class="button {% if status_filter == 'ALL' %}button-primary{% endif %}" href="{% url 'lifecycle' %}">All</a>
-            <a class="button {% if status_filter == 'VALID' %}button-primary{% endif %}" href="{% url 'lifecycle' %}?status=VALID">Valid</a>
-            <a class="button {% if status_filter == 'EXPIRING_SOON' %}button-primary{% endif %}" href="{% url 'lifecycle' %}?status=EXPIRING_SOON">Expiring Soon</a>
-            <a class="button {% if status_filter == 'EXPIRED' %}button-primary{% endif %}" href="{% url 'lifecycle' %}?status=EXPIRED">Expired</a>
-            <a class="button {% if status_filter == 'REVOKED' %}button-primary{% endif %}" href="{% url 'lifecycle' %}?status=REVOKED">Revoked</a>
-            <a class="button {% if status_filter == 'SUSPENDED' %}button-primary{% endif %}" href="{% url 'lifecycle' %}?status=SUSPENDED">Suspended</a>
+            <a class="button filter-chip {% if status_filter == 'ALL' %}selected{% endif %}" href="{% url 'lifecycle' %}">All <span class="filter-count">{{ total_count }}</span></a>
+            <a class="button filter-chip {% if status_filter == 'VALID' %}selected{% endif %}" href="{% url 'lifecycle' %}?status=VALID">Valid <span class="filter-count">{{ valid_count }}</span></a>
+            <a class="button filter-chip {% if status_filter == 'EXPIRING_SOON' %}selected{% endif %}" href="{% url 'lifecycle' %}?status=EXPIRING_SOON">Expiring Soon <span class="filter-count">{{ expiring_soon_count }}</span></a>
+            <a class="button filter-chip {% if status_filter == 'EXPIRED' %}selected{% endif %}" href="{% url 'lifecycle' %}?status=EXPIRED">Expired <span class="filter-count">{{ expired_count }}</span></a>
+            <a class="button filter-chip {% if status_filter == 'REVOKED' %}selected{% endif %}" href="{% url 'lifecycle' %}?status=REVOKED">Revoked <span class="filter-count">{{ revoked_count }}</span></a>
+            <a class="button filter-chip {% if status_filter == 'SUSPENDED' %}selected{% endif %}" href="{% url 'lifecycle' %}?status=SUSPENDED">Suspended <span class="filter-count">{{ suspended_count }}</span></a>
         </div>
     </div>
 
@@ -481,9 +540,9 @@ Public certificate preview unavailable
                 {% with cert=entry.certificate %}
                 <tr>
                     <td>
-                        <strong>{{ cert.serial_number }}</strong>
+                        <span class="copy-field"><code class="technical-value">{{ cert.serial_number }}</code><button class="copy-button" type="button" data-copy-value="{{ cert.serial_number }}" aria-label="Copy certificate serial number">Copy</button></span>
                         {% if cert.renewed_from %}
-                            <br><small class="muted">Renewed from {{ cert.renewed_from.serial_number }}</small>
+                            <br><small class="muted">Renewed from <span class="copy-field"><code class="technical-value">{{ cert.renewed_from.serial_number }}</code><button class="copy-button" type="button" data-copy-value="{{ cert.renewed_from.serial_number }}" aria-label="Copy previous certificate serial number">Copy</button></span></small>
                         {% endif %}
                     </td>
                     <td>{{ cert.subject }}</td>
@@ -524,10 +583,10 @@ Public certificate preview unavailable
                             </form>
                             {% endif %}
                             {% if entry.can_suspend %}
-                            <form method="post" action="{% url 'suspend-certificate' cert.id %}">{% csrf_token %}<label>CA password<input type="password" name="ca_password" required></label><button class="button" type="submit">Suspend &amp; publish CRL</button></form>
+                            <form method="post" action="{% url 'suspend-certificate' cert.id %}">{% csrf_token %}<div class="field" style="margin-bottom:6px"><label for="suspend-ca-password-{{ cert.id }}">CA Password</label><input id="suspend-ca-password-{{ cert.id }}" type="password" name="ca_password" required></div><button class="button" type="submit">Suspend &amp; publish CRL</button></form>
                             {% endif %}
                             {% if entry.can_reactivate %}
-                            <form method="post" action="{% url 'reactivate-certificate' cert.id %}">{% csrf_token %}<label>CA password<input type="password" name="ca_password" required></label><button class="button button-primary" type="submit">Reactivate &amp; publish CRL</button></form>
+                            <form method="post" action="{% url 'reactivate-certificate' cert.id %}">{% csrf_token %}<div class="field" style="margin-bottom:6px"><label for="reactivate-ca-password-{{ cert.id }}">CA Password</label><input id="reactivate-ca-password-{{ cert.id }}" type="password" name="ca_password" required></div><button class="button button-primary" type="submit">Reactivate &amp; publish CRL</button></form>
                             {% endif %}
                         </div>
                     </td>
@@ -563,10 +622,16 @@ Public certificate preview unavailable
             <tbody>
                 {% for event in lifecycle_history %}
                 <tr>
-                    <td>{{ event.timestamp|date:"d M Y, H:i:s" }}</td>
-                    <td>{{ event.action }}</td>
+                    <td class="timestamp">{{ event.timestamp|date:"d M Y, H:i:s" }}</td>
+                    <td>{{ event.action|humanize_event }}</td>
                     <td>{% if event.user %}{{ event.user.get_username }}{% else %}System{% endif %}</td>
-                    <td>{{ event.description|default:"—" }}</td>
+                    <td>
+                        {% if "Unexpected issuance failure" in event.description %}
+                            Issuance failed — check CA key configuration or request details (request <code class="technical-value">#{{ event.resource_identifier }}</code>).
+                        {% else %}
+                            {{ event.description|default:"—" }}
+                        {% endif %}
+                    </td>
                     <td>
                         {% if event.result == "SUCCESS" %}
                             <span class="pill pill-success">Success</span>
@@ -592,6 +657,7 @@ Public certificate preview unavailable
         <h2>Audit &amp; Security Assessment</h2><span class="pill pill-info">{{ audit_total }} total events</span>
     </div>
     <form method="get" class="audit-filters">
+        <div class="field"><label for="{{ filter_form.category.id_for_label }}">Event category</label>{{ filter_form.category }}</div>
         <div class="field"><label for="{{ filter_form.user.id_for_label }}">Filter by User</label>{{ filter_form.user }}
         </div>
         <div class="field"><label for="{{ filter_form.event.id_for_label }}">Event</label>{{ filter_form.event }}</div>
@@ -614,7 +680,7 @@ Public certificate preview unavailable
         <ul>
             {% for alert in critical_alerts %}
             <li>{{ alert.timestamp|date:"d M Y, H:i:s" }} —
-                {{ alert.action }}{% if alert.resource_identifier %} ({{ alert.resource_type }} {{ alert.resource_identifier }}){% endif %}
+                {{ alert.action|humanize_event }}{% if alert.resource_identifier %} ({{ alert.resource_type }} <code class="technical-value">{{ alert.resource_identifier }}</code>){% endif %}
             </li>
             {% endfor %}
         </ul>
@@ -640,7 +706,7 @@ Public certificate preview unavailable
         </div>
     </div>
     <div class="table-wrap">
-        <table>
+        <table class="audit-table">
             <thead>
                 <tr>
                     <th>Timestamp</th>
@@ -654,13 +720,19 @@ Public certificate preview unavailable
             </thead>
             <tbody>{% for event in audit_events %}
                 <tr>
-                    <td>{{ event.timestamp|date:"d M Y, H:i:s" }}</td>
-                    <td><span class="pill {% if event.severity == 'CRITICAL' or event.severity == 'HIGH' %}pill-danger{% elif event.severity == 'MEDIUM' %}pill-warning{% else %}pill-info{% endif %}">{{ event.severity }}</span></td>
-                    <td>{{ event.action }}</td>
-                    <td>{% if event.user %}{{ event.user.get_username }}{% elif event.actor_label %}{{ event.actor_label }}{% else %}System{% endif %}</td>
-                    <td>{{ event.resource_type|default:"—" }}{% if event.resource_identifier %}: {{ event.resource_identifier }}{% endif %}</td>
-                    <td>{{ event.description|default:"—" }}</td>
-                    <td>{% if event.result == "SUCCESS" %}<span class="pill pill-success">Success</span>{% else %}<span
+                    <td class="timestamp">{{ event.timestamp|date:"d M Y, H:i:s" }}</td>
+                    <td class="severity-cell"><span class="pill {% if event.severity == 'CRITICAL' or event.severity == 'HIGH' %}pill-danger{% elif event.severity == 'MEDIUM' %}pill-warning{% else %}pill-info{% endif %}">{{ event.severity }}</span></td>
+                    <td class="action-cell">{{ event.action|humanize_event }}</td>
+                    <td class="actor-cell">{% if event.user %}{{ event.user.get_username }}{% elif event.actor_label %}{{ event.actor_label }}{% else %}System{% endif %}</td>
+                    <td class="resource-cell">{{ event.resource_type|default:"—" }}{% if event.resource_identifier %}: <code class="technical-value">{{ event.resource_identifier }}</code>{% endif %}</td>
+                    <td class="details-cell">
+                        {% if "Unexpected issuance failure" in event.description %}
+                            Issuance failed — check CA key configuration or request details (request #{{ event.resource_identifier }}).
+                        {% else %}
+                            {{ event.description|default:"—" }}
+                        {% endif %}
+                    </td>
+                    <td class="outcome-cell">{% if event.result == "SUCCESS" %}<span class="pill pill-success">Success</span>{% else %}<span
                             class="pill pill-danger">Failure</span>{% endif %}</td>
                 </tr>
                 {% empty %}<tr>

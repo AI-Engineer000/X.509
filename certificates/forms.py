@@ -5,6 +5,14 @@ from django.utils import timezone
 from .models import AuditLog, Certificate, CertificateAuthority
 
 class AuditLogFilterForm(forms.Form):
+    category = forms.ChoiceField(
+        required=False,
+        choices=[
+            ("", "All events"),
+            ("PKI", "PKI"),
+            ("AUTHENTICATION", "Authentication"),
+        ],
+    )
     user = forms.CharField(required=False, max_length=150)
     event = forms.CharField(required=False, max_length=100)
     severity = forms.ChoiceField(
@@ -59,18 +67,21 @@ class CertificateReviewForm(forms.Form):
     ca_password = forms.CharField(
         label="CA Private Key Password",
         widget=forms.PasswordInput,
-        required=False,
+        required=True,
     )
     rejection_reason = forms.CharField(
         label="Reason for Rejection",
         widget=forms.Textarea(attrs={"rows": 3}),
-        required=False,
+        required=True,
     )
 
 class CertificateUploadForm(forms.Form):
     certificate_file = forms.FileField(
         label="Upload X.509 Certificate",
         help_text="Upload a PEM-encoded .pem, .crt or .cer certificate.",
+        widget=forms.ClearableFileInput(
+            attrs={"accept": ".pem,.crt,.cer"}
+        ),
     )
     def clean_certificate_file(self):
         uploaded_file = self.cleaned_data["certificate_file"]
@@ -221,7 +232,7 @@ class SubordinateCAForm(forms.Form):
     common_name = forms.CharField(max_length=64, label="Common Name")
     organization = forms.CharField(
         max_length=64,
-        required=False,
+        required=True,
         label="Organization",
     )
     country = forms.CharField(

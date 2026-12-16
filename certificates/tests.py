@@ -48,6 +48,7 @@ class PKIDashboardPageTests(TestCase):
             "revocation-crl",
             "lifecycle",
             "audit-logs",
+            "security-assessment",
         )
 
         for route_name in route_names:
@@ -55,7 +56,19 @@ class PKIDashboardPageTests(TestCase):
                 response = self.client.get(reverse(route_name))
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, "X.509 PKI Platform")
-                self.assertContains(response, "Security status")
+                self.assertContains(
+                    response,
+                    "Private keys stay server-side and are never downloadable.",
+                )
+                if route_name in {"ca-management", "security-assessment"}:
+                    self.assertContains(response, 'class="security-strip"')
+                else:
+                    self.assertNotContains(response, 'class="security-strip"')
+                self.assertNotContains(response, 'class="security-banner"')
+                if route_name == "verification":
+                    self.assertContains(response, "No verification result yet")
+                    self.assertContains(response, "Signature Integrity")
+                    self.assertContains(response, "Key Usage &amp; Security Configuration")
 
     def test_empty_dashboard_displays_zero_counts_and_empty_state(self):
         admin = _create_user_with_role(
@@ -69,7 +82,9 @@ class PKIDashboardPageTests(TestCase):
         self.assertEqual(response.context["total_certificates"], 0)
         self.assertEqual(response.context["valid_certificates"], 0)
         self.assertContains(response, "No active Certificate Authority")
-        self.assertContains(response, "AUTHENTICATION_SUCCESS")
+        self.assertContains(response, "No certificates issued yet")
+        self.assertContains(response, "No PKI activity yet")
+        self.assertNotContains(response, "Authentication Success")
 
     def test_root_route_remains_available(self):
         admin = _create_user_with_role(
@@ -439,6 +454,127 @@ class PKIDashboardPageTests(TestCase):
         self.assertEqual(response.context["audit_total"], 1)
         self.assertContains(response, "Certificate issued")
         self.assertNotContains(response, "CRL inspected")
+
+    def test_audit_category_filter_separates_authentication_and_pki(self):
+        evaluator = _create_user_with_role("audit-category-eval", UserProfile.Role.EVALUATOR)
+        AuditLog.objects.create(
+            action="AUTHENTICATION_SUCCESS",
+            description="Signed in",
+        )
+        AuditLog.objects.create(
+            action="CERTIFICATE_ISSUED",
+            description="Certificate issued",
+        )
+        self.client.force_login(evaluator)
+
+        authentication_response = self.client.get(
+            reverse("audit-logs"),
+            {"category": "AUTHENTICATION"},
+        )
+        pki_response = self.client.get(
+            reverse("audit-logs"),
+            {"category": "PKI"},
+        )
+
+        self.assertGreaterEqual(authentication_response.context["audit_total"], 1)
+        self.assertContains(authentication_response, "Authentication Success")
+        self.assertNotContains(authentication_response, "Certificate Issued")
+        self.assertEqual(pki_response.context["audit_total"], 1)
+        self.assertContains(pki_response, "Certificate Issued")
+        self.assertNotContains(pki_response, "Authentication Success")
+
+    def test_dashboard_recent_activity_excludes_authentication_and_limits_to_five(self):
+        admin = _create_user_with_role(
+            "recent-pki-admin",
+            UserProfile.Role.ADMIN,
+        )
+        for index in range(6):
+            AuditLog.objects.create(
+                action=f"CERTIFICATE_ISSUED_{index}",
+                description=f"PKI event {index}",
+            )
+        AuditLog.objects.create(
+            action="AUTHENTICATION_SUCCESS",
+            description="Authentication event",
+        )
+        AuditLog.objects.create(
+            action="AUTHENTICATION_LOGOUT",
+            description="Logout event",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(reverse("dashboard"))
+
+        recent_activities = list(response.context["recent_activities"])
+        self.assertEqual(len(recent_activities), 5)
+        self.assertTrue(
+            all(
+                not activity.action.startswith("AUTHENTICATION_")
+                for activity in recent_activities
+            )
+        )
+
+    def test_verification_result_renders_verdict_summary_and_checklist(self):
+        admin = _create_user_with_role(
+            "verification-ui-admin",
+            UserProfile.Role.ADMIN,
+        )
+        self.client.force_login(admin)
+        certificate = SimpleNamespace(
+            subject=SimpleNamespace(rfc4514_string=lambda: "CN=example.test"),
+            issuer=SimpleNamespace(rfc4514_string=lambda: "CN=Example CA"),
+            serial_number=123,
+        )
+        leaf = {
+            "label": "End Entity",
+            "subject": "CN=example.test",
+            "issuer": "CN=Example CA",
+            "serial_number": "7B",
+            "issuer_matches": True,
+            "signature_valid": True,
+            "currently_valid": True,
+            "constraints_valid": True,
+            "revocation_status": "GOOD",
+            "valid": True,
+            "errors": [],
+        }
+        result = {
+            "overall_valid": True,
+            "chain_complete": True,
+            "is_end_entity": True,
+            "issuer_matches": True,
+            "signature_valid": True,
+            "currently_valid": True,
+            "digital_signature_allowed": True,
+            "chain": [leaf],
+            "errors": [],
+        }
+        with (
+            patch(
+                "certificates.views.x509.load_pem_x509_certificate",
+                return_value=certificate,
+            ),
+            patch(
+                "certificates.views.verify_certificate_chain",
+                return_value=result,
+            ),
+        ):
+            response = self.client.post(
+                reverse("verification"),
+                {
+                    "certificate_file": SimpleUploadedFile(
+                        "sample.pem",
+                        b"certificate placeholder",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["verification_checks"]), 5)
+        self.assertContains(response, "Certificate verified")
+        self.assertContains(response, "CN=example.test")
+        self.assertContains(response, "Issuer &amp; Chain of Trust")
+        self.assertContains(response, "Key Usage &amp; Security Configuration")
 
     def test_dashboard_expiry_metrics_use_status_and_thirty_day_window(self):
         user = self._create_user()
